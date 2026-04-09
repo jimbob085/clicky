@@ -13,6 +13,7 @@ import SwiftUI
 struct CompanionPanelView: View {
     @ObservedObject var companionManager: CompanionManager
     @State private var emailInput: String = ""
+    @State private var newKnowledgeBaseNoteInput: String = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -57,6 +58,14 @@ struct CompanionPanelView: View {
             //     showClickyCursorToggleRow
             //         .padding(.horizontal, 16)
             // }
+
+            if companionManager.hasCompletedOnboarding && companionManager.allPermissionsGranted {
+                Spacer()
+                    .frame(height: 12)
+
+                knowledgeBaseSection
+                    .padding(.horizontal, 16)
+            }
 
             if companionManager.hasCompletedOnboarding && companionManager.allPermissionsGranted {
                 Spacer()
@@ -639,6 +648,89 @@ struct CompanionPanelView: View {
         }
         .buttonStyle(.plain)
         .pointerCursor()
+    }
+
+    // MARK: - Knowledge Base
+
+    /// A section where users can store personal facts and preferences that get
+    /// included in every Claude request so Clicky always knows relevant context.
+    private var knowledgeBaseSection: some View {
+        VStack(spacing: 6) {
+            Text("ABOUT YOU")
+                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .foregroundColor(DS.Colors.textTertiary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            // List of existing notes
+            ForEach(companionManager.userKnowledgeBaseNotes) { knowledgeBaseNote in
+                HStack(spacing: 8) {
+                    Text(knowledgeBaseNote.content)
+                        .font(.system(size: 11))
+                        .foregroundColor(DS.Colors.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Button(action: {
+                        companionManager.deleteKnowledgeBaseNote(noteID: knowledgeBaseNote.id)
+                    }) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundColor(DS.Colors.textTertiary)
+                    }
+                    .buttonStyle(.plain)
+                    .pointerCursor()
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
+                        .fill(Color.white.opacity(0.05))
+                )
+            }
+
+            // Text field to add a new note
+            HStack(spacing: 8) {
+                TextField("Add a fact about yourself...", text: $newKnowledgeBaseNoteInput)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .foregroundColor(DS.Colors.textPrimary)
+                    .onSubmit {
+                        submitNewKnowledgeBaseNote()
+                    }
+
+                Button(action: {
+                    submitNewKnowledgeBaseNote()
+                }) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(
+                            newKnowledgeBaseNoteInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                ? DS.Colors.textTertiary
+                                : DS.Colors.accent
+                        )
+                }
+                .buttonStyle(.plain)
+                .pointerCursor()
+                .disabled(newKnowledgeBaseNoteInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
+                    .fill(Color.white.opacity(0.05))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
+                    .stroke(DS.Colors.borderSubtle, lineWidth: 0.5)
+            )
+        }
+    }
+
+    private func submitNewKnowledgeBaseNote() {
+        let trimmedNoteInput = newKnowledgeBaseNoteInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedNoteInput.isEmpty else { return }
+        companionManager.addKnowledgeBaseNote(content: trimmedNoteInput)
+        newKnowledgeBaseNoteInput = ""
     }
 
     // MARK: - DM Farza Button
