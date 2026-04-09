@@ -116,6 +116,37 @@ final class CompanionManager: ObservableObject {
         claudeAPI.model = model
     }
 
+    /// User-authored notes that get injected into every Claude prompt as personal context.
+    /// Stored as JSON in UserDefaults so they survive app restarts.
+    @Published var userKnowledgeBaseNotes: [UserKnowledgeBaseNote] = {
+        guard let savedData = UserDefaults.standard.data(forKey: "userKnowledgeBaseNotes"),
+              let decodedNotes = try? JSONDecoder().decode([UserKnowledgeBaseNote].self, from: savedData) else {
+            return []
+        }
+        return decodedNotes
+    }()
+
+    /// Appends a new knowledge base note and persists the updated list to UserDefaults.
+    func addKnowledgeBaseNote(content: String) {
+        let trimmedContent = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedContent.isEmpty else { return }
+        let newNote = UserKnowledgeBaseNote(content: trimmedContent)
+        userKnowledgeBaseNotes.append(newNote)
+        persistKnowledgeBaseNotesToUserDefaults()
+    }
+
+    /// Removes the note with the given ID and persists the updated list to UserDefaults.
+    func deleteKnowledgeBaseNote(noteID: UUID) {
+        userKnowledgeBaseNotes.removeAll { $0.id == noteID }
+        persistKnowledgeBaseNotesToUserDefaults()
+    }
+
+    private func persistKnowledgeBaseNotesToUserDefaults() {
+        if let encodedNotes = try? JSONEncoder().encode(userKnowledgeBaseNotes) {
+            UserDefaults.standard.set(encodedNotes, forKey: "userKnowledgeBaseNotes")
+        }
+    }
+
     /// User preference for whether the Clicky cursor should be shown.
     /// When toggled off, the overlay is hidden and push-to-talk is disabled.
     /// Persisted to UserDefaults so the choice survives app restarts.
@@ -576,6 +607,28 @@ final class CompanionManager: ObservableObject {
     - element is on screen 2 (not where cursor is): "that's over on your other monitor — see the terminal window? [POINT:400,300:terminal:screen2]"
     """
 
+    // MARK: - System Prompt Builder
+
+    /// Builds the system prompt for Claude, appending any user knowledge base
+    /// notes as personal context so Claude always knows relevant facts about
+    /// the user without them repeating themselves each session.
+    private func buildSystemPromptWithKnowledgeBaseNotes() -> String {
+        guard !userKnowledgeBaseNotes.isEmpty else {
+            return Self.companionVoiceResponseSystemPrompt
+        }
+
+        let knowledgeBaseNotesText = userKnowledgeBaseNotes
+            .map { "- \($0.content)" }
+            .joined(separator: "\n")
+
+        return Self.companionVoiceResponseSystemPrompt + """
+
+
+        user context (facts the user has shared about themselves — keep these in mind):
+        \(knowledgeBaseNotesText)
+        """
+    }
+
     // MARK: - AI Response Pipeline
 
     /// Captures a screenshot, sends it along with the transcript to Claude,
@@ -612,7 +665,7 @@ final class CompanionManager: ObservableObject {
 
                 let (fullResponseText, _) = try await claudeAPI.analyzeImageStreaming(
                     images: labeledImages,
-                    systemPrompt: Self.companionVoiceResponseSystemPrompt,
+                    systemPrompt: buildSystemPromptWithKnowledgeBaseNotes(),
                     conversationHistory: historyForAPI,
                     userPrompt: transcript,
                     onTextChunk: { _ in
